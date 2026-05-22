@@ -4,13 +4,22 @@ import '../data/datasources/local/isar_service.dart';
 import '../data/models/user.dart';
 
 class AuthService {
-  // 👤 Usuario en sesión
-  static User? currentUser;
+  static String? _currentUserUuid;
 
-  // 🔍 Getter para compatibilidad con HomeScreen
+  static User? get currentUser {
+    if (_currentUserUuid == null) return null;
+    // Buscamos al usuario en la DB para tener siempre el balance más fresco
+    return IsarService.isar.users.filter().uuidEqualTo(_currentUserUuid!).findFirstSync();
+  }
+
+  // Atajo para el HomeScreen
   static User? get user => currentUser;
 
-  // 📝 REGISTRO
+  // Stream para que la UI sepa cuando el balance de este usuario cambia
+  static Stream<void> get currentUserStream {
+    return IsarService.isar.users.watchLazy();
+  }
+
   static Future<void> register({
     required String username,
     required String password,
@@ -29,16 +38,15 @@ class AuthService {
       ..name = username
       ..username = username
       ..password = password
-      ..balance = 100.0; // Saldo inicial
+      ..balance = 100.0;
 
     await IsarService.isar.writeTxn(() async {
       await IsarService.isar.users.put(newUser);
     });
 
-    currentUser = newUser;
+    _currentUserUuid = newUser.uuid;
   }
 
-  // 🔐 LOGIN
   static Future<User> login({
     required String username,
     required String password,
@@ -54,12 +62,11 @@ class AuthService {
       throw Exception("Credenciales incorrectas");
     }
 
-    currentUser = userResult;
+    _currentUserUuid = userResult.uuid;
     return userResult;
   }
 
-  // 🚪 LOGOUT
   static void logout() {
-    currentUser = null;
+    _currentUserUuid = null;
   }
 }

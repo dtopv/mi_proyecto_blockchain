@@ -17,19 +17,10 @@ class LoanListScreen extends StatefulWidget {
 class _LoanListScreenState extends State<LoanListScreen> {
   final NearbyService _nearbyService = NearbyService();
   final primaryColor = const Color(0xFF19B7C1);
-  List<LoanRequest> loans = [];
   final amountCtrl = TextEditingController();
 
-  @override
-  void initState() {
-    super.initState();
-    loadLoans();
-  }
-
-  Future<void> loadLoans() async {
-    final data = await IsarService.getAllLoans();
-    setState(() => loans = data);
-  }
+  // Escuchador en tiempo real para la colección de préstamos
+  Stream<void> get _loansStream => IsarService.isar.loanRequests.watchLazy();
 
   Future<void> requestLoan() async {
     final user = AuthService.user;
@@ -41,7 +32,6 @@ class _LoanListScreenState extends State<LoanListScreen> {
       await LoanService.requestLoan(user: user, amount: amount);
       await _nearbyService.broadcastData(await _nearbyService.exportBlockchainForBroadcast());
       amountCtrl.clear();
-      await loadLoans();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Request sent to network")));
       }
@@ -58,7 +48,6 @@ class _LoanListScreenState extends State<LoanListScreen> {
       if (borrower == null) throw Exception("Prestataria no encontrado");
       await LoanService.approveLoan(request: loan, lender: me, borrower: borrower);
       await _nearbyService.broadcastData(await _nearbyService.exportBlockchainForBroadcast());
-      await loadLoans();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Préstamo aprobado y sincronizado")));
       }
@@ -81,7 +70,6 @@ class _LoanListScreenState extends State<LoanListScreen> {
       ),
       body: Column(
         children: [
-          // Input Section
           Container(
             width: double.infinity,
             color: primaryColor,
@@ -123,33 +111,45 @@ class _LoanListScreenState extends State<LoanListScreen> {
                 children: [
                   const Text("SOLICITUDES ACTIVAS:", style: TextStyle(color: Colors.grey, fontSize: 12, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 15),
+                  
                   Expanded(
-                    child: loans.isEmpty
-                        ? Center(child: Text("NO SE ENCONTRARON SOLICITUDES", style: TextStyle(color: Colors.grey.shade300)))
-                        : ListView.builder(
-                            itemCount: loans.length,
-                            itemBuilder: (context, index) {
-                              final loan = loans[index];
-                              bool isMine = loan.userId == me?.uuid;
+                    child: StreamBuilder(
+                      stream: _loansStream,
+                      builder: (context, snapshot) {
+                        return FutureBuilder<List<LoanRequest>>(
+                          future: IsarService.getAllLoans(),
+                          builder: (context, snapshot) {
+                            final loans = snapshot.data ?? [];
+                            if (loans.isEmpty) return Center(child: Text("NO SE ENCONTRARON SOLICITUDES", style: TextStyle(color: Colors.grey.shade300)));
 
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 15),
-                                decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade200)),
-                                child: ListTile(
-                                  contentPadding: const EdgeInsets.all(15),
-                                  title: Text("\$${loan.amount.toStringAsFixed(2)}", style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                                  subtitle: Text(isMine ? "MI SOLICITUD" : "USUARIOS DE LA RED", style: TextStyle(color: primaryColor, letterSpacing: 1, fontSize: 10)),
-                                  trailing: (!loan.approved && !isMine)
-                                      ? ElevatedButton(
-                                          onPressed: () => approveLoan(loan),
-                                          style: ElevatedButton.styleFrom(backgroundColor: Colors.black, foregroundColor: Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero)),
-                                          child: const Text("PRESTAR"),
-                                        )
-                                      : Icon(loan.approved ? Icons.verified : Icons.hourglass_empty, color: loan.approved ? Colors.green : Colors.grey),
-                                ),
+                            return ListView.builder(
+                                itemCount: loans.length,
+                                itemBuilder: (context, index) {
+                                  final loan = loans[index];
+                                  bool isMine = loan.userId == me?.uuid;
+
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 15),
+                                    decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade200)),
+                                    child: ListTile(
+                                      contentPadding: const EdgeInsets.all(15),
+                                      title: Text("\$${loan.amount.toStringAsFixed(2)}", style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                                      subtitle: Text(isMine ? "MI SOLICITUD" : "USUARIOS DE LA RED", style: TextStyle(color: primaryColor, letterSpacing: 1, fontSize: 10)),
+                                      trailing: (!loan.approved && !isMine)
+                                          ? ElevatedButton(
+                                              onPressed: () => approveLoan(loan),
+                                              style: ElevatedButton.styleFrom(backgroundColor: Colors.black, foregroundColor: Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero)),
+                                              child: const Text("PRESTAR"),
+                                            )
+                                          : Icon(loan.approved ? Icons.verified : Icons.hourglass_empty, color: loan.approved ? Colors.green : Colors.grey),
+                                    ),
+                                  );
+                                },
                               );
-                            },
-                          ),
+                          }
+                        );
+                      }
+                    ),
                   ),
                 ],
               ),
